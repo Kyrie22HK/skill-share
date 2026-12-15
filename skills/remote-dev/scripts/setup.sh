@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # 新电脑首次配置：SSH 密钥、~/.ssh/config 别名、公钥登记。不保存也不代输任何密码。
 # 用法：
+#   setup.sh status [--alias ubuntu] [--key <私钥路径>]
+#       只读。报告新电脑配置做到了哪一步、下一步做什么。退出码 0 必做步骤都已完成，1 还有未完成的。
 #   setup.sh peers
 #       列出本机 Tailscale 网络里的机器，用来确认开发机的机器名和地址。
 #   setup.sh dev --host <机器名或地址> --user <账户> [--alias ubuntu] [--key <私钥路径>]
@@ -17,7 +19,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/common.sh"
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 KEYFILE="$HOME/.ssh/id_ed25519"
 DEV="${REMOTE_DEV_ALIAS:-ubuntu}"
@@ -84,6 +86,99 @@ print_register_help() {
        echo '$(cat "$KEYFILE.pub")' | ssh $a 'cat >> ~/.ssh/authorized_keys'
 登记后运行：$HERE/check.sh $a
 TXT
+}
+
+# 只读：按“新机配置.md”的步骤报告做到了哪一步，并给出下一步。返回 0 必做步骤都已完成，1 还有未完成的。
+cmd_status() {
+  local ts n addr="" user="" out="" last proj="" hosts="" a okh="" miss="" what next="" todo=0 login=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --alias) DEV="${2:-}"; shift 2;;
+      --key) KEYFILE="${2:-}"; shift 2;;
+      *) usage;;
+    esac
+  done
+  [ -n "$DEV" ] || usage
+  echo "新电脑配置进度（开发机别名：${DEV}）"
+
+  # 有别名时试一次免密登录，同一次连接里读档案。
+  if rd_has_alias "$DEV"; then
+    addr="$(rd_resolved "$DEV" hostname)"; user="$(rd_resolved "$DEV" user)"
+    out="$(rd_ssh -n -o BatchMode=yes -o ConnectTimeout=15 "$DEV" 'echo RD_OK; d="$HOME/.config/remote-dev"; if [ -f "$d/projects.tsv" ]; then echo "RD_PROJ=$(grep -v "^[[:space:]]*#" "$d/projects.tsv" | grep -v "^@" | grep -c "|")"; else echo "RD_PROJ=none"; fi; if [ -f "$d/hosts.conf" ]; then echo "RD_HOSTS=$(grep -v "^[[:space:]]*#" "$d/hosts.conf" | grep "|" | cut -d"|" -f1 | tr "\n" " ")"; fi' 2>&1 | LC_ALL=C tr -d '\r')"
+    case "$out" in *RD_OK*) login=1;; esac
+    proj="$(printf '%s\n' "$out" | sed -n 's/^RD_PROJ=//p' | head -n 1)"
+    hosts="$(printf '%s\n' "$out" | sed -n 's/^RD_HOSTS=//p' | head -n 1)"
+  fi
+
+  if ts="$(rd_ts)" && "$ts" status >/dev/null 2>&1; then
+    n="$("$ts" status 2>/dev/null | awk '$1 ~ /^[0-9]+\./' | wc -l | tr -d ' ')"
+    echo "[完成]   一、Tailscale：已安装并登录，网络里有 ${n} 台机器（含本机）。"
+  elif [ -n "$addr" ] && ! printf '%s' "$addr" | grep -q '^100\.'; then
+    echo "[跳过]   一、Tailscale：开发机地址 ${addr} 不是 Tailscale 地址。"
+  else
+    if rd_ts >/dev/null 2>&1; then what="已安装，但没有运行或没有登录"; else what="没有安装（找不到 tailscale 命令行）"; fi
+    echo "[未完成] 一、Tailscale：${what}。"
+    todo=1; [ -n "$next" ] || next="请用户安装并打开 Tailscale，登录开发机所在的那个账号；之后运行 $0 peers，列表里要有开发机。"
+  fi
+
+  if [ -n "$addr" ] && { [ -f "$KEYFILE" ] || [ "$login" = 1 ]; }; then
+    echo "[完成]   二、密钥和别名：${DEV} → ${user}@${addr}。"
+  else
+    if [ -f "$KEYFILE" ]; then what="密钥已有"; else what="还没有密钥"; fi
+    if [ -n "$addr" ]; then what="${what}，别名已有"; else what="${what}，${RD_CFG} 里还没有 Host ${DEV}"; fi
+    echo "[未完成] 二、密钥和别名：${what}。"
+    todo=1; [ -n "$next" ] || next="向用户确认哪一台是开发机、登录账户是什么，运行 $0 dev --host <机器名或地址> --user <账户>。"
+  fi
+
+  if [ "$login" = 1 ]; then
+    echo "[完成]   三、公钥登记：能免密登录开发机。"
+  elif [ -z "$addr" ]; then
+    echo "[未完成] 三、公钥登记：先完成第二步。"
+    todo=1
+  else
+    last="$(printf '%s\n' "$out" | tail -n 1)"
+    todo=1
+    case "$out" in
+      *"Permission denied"*)
+        echo "[未完成] 三、公钥登记：本机公钥还没有登记到开发机。"
+        [ -n "$next" ] || next="运行 $0 dev --host ${addr} --user ${user} 取得登记公钥的两种做法，请用户任选一种执行（密码由用户自己输入）；之后运行 $HERE/check.sh ${DEV}。";;
+      *)
+        echo "[未完成] 三、公钥登记：登录失败（${last}）。"
+        [ -n "$next" ] || next="运行 $HERE/check.sh ${DEV} 判断卡在哪一层，再对照“故障排查.md”。";;
+    esac
+  fi
+
+  if [ "$login" != 1 ]; then
+    echo "[待查]   四、其余主机：能登录开发机之后才读得到档案。"
+  elif [ -z "$hosts" ]; then
+    echo "[跳过]   四、其余主机：档案里没有登记。"
+  else
+    for a in $hosts; do
+      if rd_has_alias "$a"; then okh="${okh} ${a}"; else miss="${miss} ${a}"; fi
+    done
+    if [ -z "$miss" ]; then
+      echo "[完成]   四、其余主机：别名已写入本机（${okh# }）；能否登录用 $HERE/check.sh <别名> 查。"
+    else
+      echo "[未完成] 四、其余主机：别名还没有写入本机（${miss# }）。"
+      todo=1; [ -n "$next" ] || next="运行 $0 hosts 补写其余主机的别名并测试登录。"
+    fi
+  fi
+
+  if [ "$login" != 1 ]; then
+    echo "[待查]   五、个人档案：能登录开发机之后才读得到。"
+  elif [ -z "$proj" ] || [ "$proj" = none ]; then
+    echo "[可选]   五、个人档案：开发机上还没有建立。现在用工作区名就能启动项目；要用自己的口令词，按“新机配置.md”第五步建立。"
+  else
+    echo "[完成]   五、个人档案：登记了 ${proj} 个项目。"
+  fi
+
+  echo
+  if [ "$todo" = 0 ]; then
+    echo "必做步骤都已完成。看项目：$HERE/startup.sh --list；开工：对 AI 说“按启动协议启动xxx”。"
+    return 0
+  fi
+  echo "下一步：${next}"
+  return 1
 }
 
 cmd_peers() {
@@ -245,6 +340,7 @@ cmd_pubkey() {
 [ $# -ge 1 ] || usage
 SUB="$1"; shift
 case "$SUB" in
+  status) cmd_status "$@";;
   peers) cmd_peers "$@";;
   dev) cmd_dev "$@";;
   hosts) cmd_hosts "$@";;

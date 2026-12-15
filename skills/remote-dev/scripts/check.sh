@@ -64,7 +64,7 @@ else
   else
     echo "不通：TCP $PORT 端口。"
     if [ "${TSMP:-}" = ok ]; then
-      echo "  Tailscale 层通而端口不通：多见于对端是虚拟机且虚拟网络被重置，或对端 sshd 没起来 / 没监听这个地址。见“故障排查.md”第 1、4 条。"
+      echo "  Tailscale 层通而端口不通：多见于对端是虚拟机且虚拟网络被重置，或对端 sshd 没起来 / 没监听这个地址。见“故障排查.md”速查表和第 1 条。"
     fi
   fi
 fi

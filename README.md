@@ -50,6 +50,6 @@ Claude / Codex 共用同一份规格、脚本和质量要求，不维护两套�
 | [test-process-table-conversion-tool](skills/test-process-table-conversion-tool/SKILL.md) | 把公司软件测试流程表（Excel）转换为结构化分步测试用例表 | kyrie |
 | [leader](skills/leader/SKILL.md) | 把一句话的想法拆成适配实际客户端的目标任务书，含防作弊验收与断点续跑 | kyrie |
 | [parallel-dev-workflow](skills/parallel-dev-workflow/SKILL.md) | 一轮多会话并行开发任务：问清功能与设备 → 建集成线、设备锁、功能线（一线一会话一 worktree）→ 运行中加线 / 加减设备 → 全部收线后关闭集成线；自带 pdw.sh / lock.sh 与自检 | kyrie |
-| [remote-dev](skills/remote-dev/SKILL.md) | 在本机经 SSH 到远程开发机做项目开发：新电脑首次配置、按启动协议取回项目入口 / 任务卡 / 仓库现状、链路故障排查；个人环境信息放在开发机档案里，不进仓库 | kyrie |
+| [remote-dev](skills/remote-dev/SKILL.md) | 在本机经 SSH 到远程开发机做项目开发：新电脑上由 AI 分步引导完成配置、按启动协议取回项目入口 / 任务卡 / 仓库现状、链路故障排查；个人环境信息放在开发机档案里，不进仓库 | kyrie |
 
 新增 skill 见 [CONTRIBUTING.md](CONTRIBUTING.md)。

@@ -8,9 +8,13 @@ rd_ssh() {
   if [ -n "${RD_SSH_CONFIG:-}" ]; then ssh -F "$RD_SSH_CONFIG" "$@"; else ssh "$@"; fi
 }
 
-# 输出 tailscale 命令行的路径；找不到返回 1。
+# 输出 tailscale 命令行的路径；找不到返回 1。设置 RD_TS_BIN 时只认这个路径（隔离测试用）。
 rd_ts() {
   local p
+  if [ -n "${RD_TS_BIN:-}" ]; then
+    if [ -x "$RD_TS_BIN" ]; then printf '%s\n' "$RD_TS_BIN"; return 0; fi
+    return 1
+  fi
   if command -v tailscale >/dev/null 2>&1; then command -v tailscale; return 0; fi
   for p in /Applications/Tailscale.app/Contents/MacOS/Tailscale /usr/local/bin/tailscale /opt/homebrew/bin/tailscale; do
     if [ -x "$p" ]; then printf '%s\n' "$p"; return 0; fi
